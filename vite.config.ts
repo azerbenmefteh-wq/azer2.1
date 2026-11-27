@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
-  base: '/azer2.1/',
+  base: process.env.GITHUB_ACTIONS === 'true' ? '/azer2.1/' : '/',
   plugins: [react()],
   server: {
     proxy: {
