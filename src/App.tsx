@@ -356,7 +356,10 @@ function App() {
     const socket = io(API_BASE_URL || undefined, { transports: ['websocket', 'polling'] });
     socket.on('requests:changed', (next: HelpRequest[]) => { setRequests(next); setApiOnline(true); });
     socket.on('connect_error', () => setApiOnline(false));
-    socket.on('connect', () => setApiOnline(true));
+    socket.on('connect', () => {
+      setApiOnline(true);
+      void refreshRequests();
+    });
     return () => { socket.disconnect(); };
   }, [refreshRequests]);
   useEffect(() => {
