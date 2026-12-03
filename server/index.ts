@@ -22,6 +22,8 @@ type HelpRequest = {
   longitude: number;
   address: string;
   createdAt: string;
+  city?: string;
+  when?: string;
   helperName?: string;
   eta?: number;
   confirmationCode?: string;
@@ -80,9 +82,12 @@ app.post('/api/requests', async (request, response, next) => {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
     const description = typeof body.description === 'string' ? body.description.trim() : '';
+    const city = typeof body.city === 'string' ? body.city.trim() : '';
+    const when = typeof body.when === 'string' ? body.when.trim() : '';
     const latitude = Number(body.latitude);
     const longitude = Number(body.longitude);
     if (!name || name.length > 100 || !/^[+()\d\s.-]{8,20}$/.test(phone) || phone.replace(/\D/g, '').length < 8
+      || !city || city.length > 100 || !when || when.length > 100
       || !description || description.length > 500 || !body.category || !validCategories.has(body.category)
       || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
       response.status(400).json({ error: 'Invalid request details' });
@@ -93,6 +98,7 @@ app.post('/api/requests', async (request, response, next) => {
       id: randomUUID(), name, phone, category: body.category,
       description, urgency: body.urgency === 'urgent' ? 'urgent' : 'normal',
       status: 'NEEDS_HELP', latitude, longitude,
+      city, when,
       address: typeof body.address === 'string' ? body.address.slice(0, 300) : `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
       createdAt: new Date().toISOString(), confirmationCode: code,
     };

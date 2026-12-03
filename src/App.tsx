@@ -1,19 +1,90 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { io } from 'socket.io-client';
 import {
   Accessibility, ArrowDown, Check, ChevronDown, HeartHandshake,
   MapPin, MessageCircle, Mic, Navigation, Phone, Plus, Send, ShieldCheck,
-  Sun, Moon, Contrast, X, LocateFixed, Users, HandHeart, CircleHelp,
+  Sun, Moon, Contrast, X, LocateFixed, Users, HandHeart, CircleHelp, Clock3,
 } from 'lucide-react';
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
+import photo7 from '../image/photo-7.jpeg';
+import photo8 from '../image/photo-8.jpeg';
+import photo9 from '../image/photo-9.jpeg';
+import photo10 from '../image/photo-10.png';
+import photo11 from '../image/photo-11.png';
+import photo12 from '../image/photo-12.png';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 const assetUrl = (filename: string) => `${import.meta.env.BASE_URL}${filename}`;
+const utaimPhotos = [photo12, photo11, photo10];
+const UTAIM_DONATION_CONTACT = {
+  phone: '',
+  email: '',
+}; // TODO: add verified UTAIM Kébili contact details.
+const donationCopy = {
+  fr: {
+    title: 'Faire un don',
+    contact: (association: string) => `Pour donner, contactez directement : ${association}.`,
+    unavailable: 'Les coordonnées de l’UTAIM ne sont pas disponibles ici.',
+    noPayment: 'Cette page ne traite aucun paiement.',
+    note: 'Prototype étudiant : merci de confirmer les informations auprès de l’association.',
+    call: 'Appeler',
+    email: 'Envoyer un e-mail',
+    phone: 'Téléphone',
+  },
+  en: {
+    title: 'Make a donation',
+    contact: (association: string) => `To donate, contact ${association} directly.`,
+    unavailable: 'UTAIM contact details are not available here.',
+    noPayment: 'This page does not process payments.',
+    note: 'Student prototype: please confirm the information with the association.',
+    call: 'Call',
+    email: 'Send an email',
+    phone: 'Phone',
+  },
+  ar: {
+    title: 'التبرع',
+    contact: (association: string) => `للتبرع، يُرجى التواصل مباشرةً مع ${association}.`,
+    unavailable: 'بيانات الاتصال بـ UTAIM غير متوفرة هنا.',
+    noPayment: 'هذه الصفحة لا تعالج أي مدفوعات.',
+    note: 'نموذج طلابي: يُرجى التأكد من المعلومات لدى الجمعية.',
+    call: 'اتصل',
+    email: 'إرسال بريد إلكتروني',
+    phone: 'الهاتف',
+  },
+} satisfies Record<Language, {
+  title: string;
+  contact: (association: string) => string;
+  unavailable: string;
+  noPayment: string;
+  note: string;
+  call: string;
+  email: string;
+  phone: string;
+}>;
+const demoSlideCopy: Record<Language, { emoji: string; caption: string }[]> = {
+  fr: [
+    { emoji: '✍️', caption: 'Je décris mon besoin' },
+    { emoji: '📍', caption: 'Un voisin proche le voit' },
+    { emoji: '🤝', caption: 'Il accepte, on se retrouve' },
+  ],
+  en: [
+    { emoji: '✍️', caption: 'I describe what I need' },
+    { emoji: '📍', caption: 'A nearby neighbour sees it' },
+    { emoji: '🤝', caption: 'They accept, we meet' },
+  ],
+  ar: [
+    { emoji: '✍️', caption: 'أصف ما أحتاج إليه' },
+    { emoji: '📍', caption: 'يراها جار قريب' },
+    { emoji: '🤝', caption: 'يقبل ونتقابل' },
+  ],
+};
+const terrainPhotos = [photo9, photo7, photo8];
 
 type Language = 'fr' | 'ar' | 'en';
 type Status = 'NEEDS_HELP' | 'HELPER_ON_THE_WAY' | 'HELPED';
 type Category = 'mobility' | 'orientation' | 'medical' | 'transport' | 'daily' | 'emergency';
+type RequestTab = 'open' | 'inProgress';
 type SpeechResultEvent = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
 type SpeechRecognitionLike = {
   lang: string;
@@ -25,7 +96,7 @@ type SpeechRecognitionLike = {
 type HelpRequest = {
   id: string; name: string; phone: string; category: Category; description: string;
   urgency: 'normal' | 'urgent'; status: Status; latitude: number; longitude: number;
-  address: string; createdAt: string; helperName?: string; eta?: number;
+  address: string; createdAt: string; city?: string; when?: string; helperName?: string; eta?: number;
 };
 type Copy = {
   tagline: string; navHelp: string; navAbout: string; navGallery: string; navRequests: string;
@@ -33,7 +104,7 @@ type Copy = {
   active: string; helped: string; missionEyebrow: string; missionTitle: string; missionText: string;
   missionPoint1: string; missionPoint2: string; galleryEyebrow: string; galleryTitle: string;
   galleryText: string; galleryPhoto1: string; galleryPhoto2: string; galleryPhoto3: string;
-  galleryPhoto4: string; galleryPhoto5: string; galleryPhoto6: string; community: string;
+  community: string;
   requestTitle: string; requestText: string; fullName: string;
   phone: string; category: string; description: string; urgency: string; normal: string; urgent: string;
   location: string; locate: string; locationHint: string; publish: string; noRequests: string;
@@ -46,7 +117,7 @@ type Copy = {
   phoneInvalid: string; required: string; requestSent: string; requestError: string; codeError: string;
   codeSuccess: string; noPhoto: string; accessibility: string; light: string; dark: string;
   contrast: string; font: string; howWorks: string; howStep1: string; howStep2: string;
-  howStep3: string; notice: string; alreadyHelped: string; filters: string; allCategories: string;
+  howStep3: string; notice: string; requestPrivacy: string; alreadyHelped: string; filters: string; allCategories: string;
   owned: string; ownResolved: string; volunteerError: string; geolocationError: string;
   mapPinHint: string; urgentLabel: string; needType: string; requiredFields: string; fromYou: string; results: string;
   decreaseFont: string; resetFont: string; increaseFont: string; microphone: string;
@@ -57,30 +128,35 @@ type Copy = {
   openRequests: string;
   inProgress: string;
   resolvedStat: string;
+  city: string;
+  when: string;
+  cityPlaceholder: string;
+  whenPlaceholder: string;
+  urgentOnly: string;
+  allUrgencies: string;
+  openTab: string;
+  inProgressTab: string;
 };
 const copy: Record<Language, Copy> = {
   fr: {
     tagline: 'L’entraide qui nous rapproche', navHelp: 'Demander de l’aide', navAbout: 'Notre mission',
-    navGallery: 'La communauté', navRequests: 'Les demandes', badge: 'ENSEMBLE, PLUS FORTS',
-    heroTitle: 'Personne ne devrait traverser une difficulté seul·e.', heroText: 'Un coup de main, tout près de vous. NEXT GEN met en lien les personnes qui ont besoin d’aide et celles qui peuvent en offrir, partout en Tunisie.',
+    navGallery: 'La communauté', navRequests: 'Les demandes', badge: 'Ensemble, plus forts',
+    heroTitle: 'Personne ne devrait traverser une difficulté seul·e.', heroText: 'Un coup de main, tout près de vous. Next Gen met en lien les personnes qui ont besoin d’aide et celles qui peuvent en offrir, partout en Tunisie.',
     cta: 'Demander de l’aide', seeMap: 'Voir les demandes', people: 'Une communauté qui veille les uns sur les autres',
-    active: 'demandes actives', helped: 'personnes aidées', missionEyebrow: 'NOTRE ENGAGEMENT', results: 'résultats',
+    active: 'demandes', helped: 'personnes aidées', missionEyebrow: 'NOTRE ENGAGEMENT', results: 'résultats',
     missionTitle: 'Chaque personne mérite une main tendue.', missionText: 'NEXT GEN est une plateforme d’entraide imaginée avec et pour les personnes en situation de handicap. Parce que demander de l’aide devrait être simple, digne et sûr.',
     missionPoint1: 'Une aide locale, humaine et rapide.', missionPoint2: 'Conçue pour être accessible à toutes et tous.',
     galleryEyebrow: 'TERRAIN', galleryTitle: 'L’entraide en action.',
     galleryText: 'Chaque geste compte. Rejoignez celles et ceux qui font de leur quartier un lieu plus accueillant.',
-    galleryPhoto1: 'Un moment de solidarité dans la communauté.',
-    galleryPhoto2: 'Des voisins qui se rassemblent.',
-    galleryPhoto3: 'Un coup de main, tout près de vous.',
-    galleryPhoto4: 'La communauté avance ensemble.',
-    galleryPhoto5: 'Des gestes simples qui rapprochent.',
-    galleryPhoto6: 'Une entraide qui rend le quartier plus accueillant.',
+    galleryPhoto1: 'Des cœurs, des mots doux, des sourires.',
+    galleryPhoto2: 'Messages et empreintes, créés ensemble.',
+    galleryPhoto3: 'L’équipe Next Gen à l’ARIM Sousse.',
     community: 'Une communauté attentive', requestTitle: 'De quoi avez-vous besoin ?', requestText: 'Décrivez votre besoin. Une personne de votre quartier pourra vous répondre.',
-    fullName: 'Nom complet', phone: 'Numéro de téléphone', category: 'Type d’aide', description: 'Description du problème',
+    fullName: 'Nom complet', phone: 'Numéro de téléphone', category: 'Type d’aide', description: 'Description du besoin',
     urgency: 'Niveau d’urgence', normal: 'Normal', urgent: 'Urgent', location: 'Votre position',
-    locate: 'Partager ma position actuelle', locationHint: 'Vous pouvez déplacer le repère sur la carte pour préciser votre adresse.',
+    locate: 'Partager ma position', locationHint: 'Touchez la carte pour placer votre position (approximative).',
     publish: 'Publier ma demande', noRequests: 'Aucune demande pour le moment. Votre communauté reste là.',
-    filterAll: 'Toutes', map: 'Carte', list: 'Liste', activeTab: 'En cours', helpedTab: 'Déjà aidés',
+    filterAll: 'Toutes', map: 'Carte', list: 'Liste', activeTab: 'Ouvertes', helpedTab: 'En cours',
     needs: 'Besoin d’aide', onWay: 'Un volontaire est en route', resolved: 'Déjà aidé',
     call: 'Appeler', whatsapp: 'WhatsApp', directions: 'Itinéraire', arrive: 'J’arrive pour aider',
     resolve: 'Déjà aidé — Problème résolu', release: 'Annuler mon aide', confirmation: 'Code de confirmation',
@@ -97,20 +173,24 @@ const copy: Record<Language, Copy> = {
     noPhoto: 'Un geste solidaire peut tout changer.', accessibility: 'Accessibilité', light: 'Mode clair',
     dark: 'Mode sombre', contrast: 'Contraste élevé', font: 'Taille du texte', howWorks: 'Comment ça marche ?',
     howStep1: 'Décrivez votre besoin et partagez votre position.', howStep2: 'Une personne proche se propose de vous aider.',
-    howStep3: 'Confirmez la résolution avec votre code personnel.', notice: 'Votre numéro est masqué dès que la demande est résolue.',
+    howStep3: 'Retrouvez-vous, puis marquez la demande comme terminée.', notice: 'Votre numéro n’est donné qu’à la personne qui accepte.',
+    requestPrivacy: 'Votre numéro et votre position précise ne sont montrés qu’à la personne qui accepte votre demande. La carte publique reste approximative. Seul votre prénom est affiché.',
     alreadyHelped: 'Cette personne a déjà reçu de l’aide — aucune action supplémentaire n’est nécessaire.',
     filters: 'Filtres', allCategories: 'Tous les types', owned: 'Ma demande', ownResolved: 'J’ai reçu de l’aide',
     volunteerError: 'Impossible de mettre à jour le statut. Réessayez.', geolocationError: 'La localisation n’a pas pu être obtenue.',
-    mapPinHint: 'Touchez la carte ou déplacez le repère pour ajuster votre position.',
+    mapPinHint: 'Touchez la carte pour placer votre position (approximative).',
     urgentLabel: 'URGENT', needType: 'Besoin', requiredFields: 'Les champs marqués d’un astérisque sont obligatoires.', fromYou: 'de vous',
     decreaseFont: 'Réduire la taille du texte', resetFont: 'Taille du texte par défaut', increaseFont: 'Augmenter la taille du texte', microphone: 'Saisie vocale',
     languageSwitch: 'Choisir la langue',
     storageWarning: 'Le code ne peut pas être enregistré sur cet appareil. Conservez-le en lieu sûr.',
     volunteerAction: 'Action bénévole',
-    heroCardDescription: 'Jeunes de Sidi Bouzid, Kairouan, Gafsa et de toute la Tunisie construisent un avenir plus solidaire.',
-    openRequests: 'Demandes ouvertes',
+    heroCardDescription: 'Des jeunes de toute la Tunisie construisent un avenir plus solidaire.',
+    openRequests: 'demandes ouvertes',
     inProgress: 'En cours',
-    resolvedStat: 'Résolues',
+    resolvedStat: 'terminées',
+    city: 'Ville', when: 'Quand ?', cityPlaceholder: 'Votre ville, ex. Mahdia',
+    whenPlaceholder: 'Cet après-midi', urgentOnly: 'Urgent', allUrgencies: 'Toutes urgences',
+    openTab: 'Ouvertes', inProgressTab: 'En cours',
   },
   en: {
     tagline: 'Helping hands bring us closer', navHelp: 'Ask for help', navAbout: 'Our mission',
@@ -122,12 +202,9 @@ const copy: Record<Language, Copy> = {
     missionPoint1: 'Local, human and timely support.', missionPoint2: 'Designed to be accessible to everyone.',
     galleryEyebrow: 'ON THE GROUND', galleryTitle: 'Helping in action.',
     galleryText: 'Every gesture matters. Join the people making their neighbourhood more welcoming.',
-    galleryPhoto1: 'A moment of community solidarity.',
-    galleryPhoto2: 'Neighbours coming together.',
-    galleryPhoto3: 'A helping hand, close by.',
-    galleryPhoto4: 'The community moving forward together.',
-    galleryPhoto5: 'Small gestures that bring us closer.',
-    galleryPhoto6: 'Helping make the neighbourhood more welcoming.',
+    galleryPhoto1: 'Hearts, kind words and smiles.',
+    galleryPhoto2: 'Messages and handprints, created together.',
+    galleryPhoto3: 'The Next Gen team at ARIM Sousse.',
     community: 'A caring community', requestTitle: 'What do you need help with?', requestText: 'Tell us what you need. Someone in your neighbourhood can reach out.',
     fullName: 'Full name', phone: 'Phone number', category: 'Type of help', description: 'Describe the problem',
     urgency: 'Urgency', normal: 'Normal', urgent: 'Urgent', location: 'Your location',
@@ -150,7 +227,8 @@ const copy: Record<Language, Copy> = {
     noPhoto: 'A caring gesture can change everything.', accessibility: 'Accessibility', light: 'Light mode',
     dark: 'Dark mode', contrast: 'High contrast', font: 'Text size', howWorks: 'How it works',
     howStep1: 'Describe what you need and share your location.', howStep2: 'Someone nearby offers to help.',
-    howStep3: 'Confirm the request is resolved with your personal code.', notice: 'Your phone number is hidden once the request is resolved.',
+    howStep3: 'Meet up, then mark the request as complete.', notice: 'Your phone number is shared only with the person who accepts.',
+    requestPrivacy: 'Your phone number and precise location are shown only to the person who accepts your request. The public map stays approximate. Only your first name is displayed.',
     alreadyHelped: 'This person has already received help — no further action is needed.',
     filters: 'Filters', allCategories: 'All types', owned: 'My request', ownResolved: 'I received help',
     volunteerError: 'Could not update the status. Please try again.', geolocationError: 'Could not get your location.',
@@ -164,6 +242,9 @@ const copy: Record<Language, Copy> = {
     openRequests: 'Open requests',
     inProgress: 'In progress',
     resolvedStat: 'Resolved',
+    city: 'City', when: 'When?', cityPlaceholder: 'Your city, e.g. Mahdia',
+    whenPlaceholder: 'This afternoon', urgentOnly: 'Urgent', allUrgencies: 'All urgencies',
+    openTab: 'Open', inProgressTab: 'In progress',
   },
   ar: {
     tagline: 'أيادٍ متضامنة تقرّبنا', navHelp: 'اطلب المساعدة', navAbout: 'رسالتنا',
@@ -175,12 +256,9 @@ const copy: Record<Language, Copy> = {
     missionPoint1: 'مساعدة محلية وإنسانية وسريعة.', missionPoint2: 'مصممة لتكون متاحة للجميع.',
     galleryEyebrow: 'على أرض الواقع', galleryTitle: 'التكافل في العمل.',
     galleryText: 'كل مبادرة مهمة. انضموا إلى من يجعلون أحياءهم أكثر ترحيبًا.',
-    galleryPhoto1: 'لحظة تضامن بين أفراد المجتمع.',
-    galleryPhoto2: 'جيران يجتمعون معًا.',
-    galleryPhoto3: 'يد مساعدة بالقرب منك.',
-    galleryPhoto4: 'المجتمع يتقدم معًا.',
-    galleryPhoto5: 'مبادرات بسيطة تقرّبنا.',
-    galleryPhoto6: 'تضامن يجعل الحي أكثر ترحيبًا.',
+    galleryPhoto1: 'قلوب وكلمات لطيفة وابتسامات.',
+    galleryPhoto2: 'رسائل وبصمات صنعناها معًا.',
+    galleryPhoto3: 'فريق Next Gen في ARIM سوسة.',
     community: 'مجتمع يهتم بالجميع', requestTitle: 'ما المساعدة التي تحتاجها؟', requestText: 'اشرح ما تحتاج إليه. يمكن لشخص من حيّك التواصل معك.',
     fullName: 'الاسم الكامل', phone: 'رقم الهاتف', category: 'نوع المساعدة', description: 'اشرح المشكلة',
     urgency: 'درجة الاستعجال', normal: 'عادي', urgent: 'عاجل', location: 'موقعك',
@@ -203,7 +281,8 @@ const copy: Record<Language, Copy> = {
     noPhoto: 'مبادرة تضامنية قد تغيّر كل شيء.', accessibility: 'إمكانية الوصول', light: 'الوضع الفاتح',
     dark: 'الوضع الداكن', contrast: 'تباين مرتفع', font: 'حجم النص', howWorks: 'كيف يعمل؟',
     howStep1: 'اشرح ما تحتاج إليه وشارك موقعك.', howStep2: 'يعرض شخص قريب المساعدة.',
-    howStep3: 'أكد حل الطلب باستخدام رمزك الشخصي.', notice: 'يُخفى رقم هاتفك عند حل الطلب.',
+    howStep3: 'التقوا، ثم حددوا الطلب على أنه مكتمل.', notice: 'لا يُعطى رقم هاتفك إلا للشخص الذي يقبل الطلب.',
+    requestPrivacy: 'لا يظهر رقم هاتفك وموقعك الدقيق إلا للشخص الذي يقبل طلبك. تبقى الخريطة العامة تقريبية. يظهر اسمك الأول فقط.',
     alreadyHelped: 'تلقى هذا الشخص المساعدة بالفعل — لا حاجة إلى أي إجراء آخر.',
     filters: 'التصفية', allCategories: 'كل الأنواع', owned: 'طلبي', ownResolved: 'تلقيت المساعدة',
     volunteerError: 'تعذر تحديث الحالة. حاول مجددًا.', geolocationError: 'تعذر تحديد موقعك.',
@@ -217,24 +296,126 @@ const copy: Record<Language, Copy> = {
     openRequests: 'طلبات مفتوحة',
     inProgress: 'قيد المتابعة',
     resolvedStat: 'تم حلها',
+    city: 'المدينة', when: 'متى؟', cityPlaceholder: 'مدينتك، مثل المهدية',
+    whenPlaceholder: 'بعد ظهر اليوم', urgentOnly: 'عاجل', allUrgencies: 'كل درجات الاستعجال',
+    openTab: 'مفتوحة', inProgressTab: 'قيد المتابعة',
   },
 };
 
-const categories: Category[] = ['mobility', 'orientation', 'medical', 'transport', 'daily', 'emergency'];
+type Editorial = {
+  navRequests: string; navHow: string; navArim: string; navStory: string; donate: string;
+  arimEyebrow: string; arimTitle: string; arimText: string; utaimEyebrow: string; utaimTitle: string;
+  utaimText: string; utaimPhotos: string[]; demoEyebrow: string; demoTitle: string;
+  demoSteps: string[]; impactEyebrow: string; impactTitle: string; impactLabels: string[];
+  storyEyebrow: string; storyTitle: string; storyMilestones: Array<[string, string]>;
+  teamEyebrow: string; teamTitle: string; teamText: string;
+  faqTitle: string; faq: Array<[string, string]>;
+};
+const editorial: Record<Language, Editorial> = {
+  fr: {
+    navRequests: 'Demandes', navHow: 'Comment ça marche', navArim: 'ARIM', navStory: 'Notre histoire',
+    donate: 'Faire un don', arimEyebrow: 'Notre engagement', arimTitle: 'Chaque personne mérite une main tendue.',
+    arimText: 'Next Gen est une plateforme d’entraide imaginée avec et pour les personnes en situation de handicap. Parce que demander de l’aide devrait être simple, digne et sûr.',
+    utaimEyebrow: 'Notre second partenaire', utaimTitle: 'UTAIM Kébili : un centre qui a besoin de nous.',
+    utaimText: 'Nous avons aussi visité le centre d’éducation spécialisée de l’UTAIM, à Kébili. Comparé à l’ARIM, il a besoin de beaucoup de rénovations et de dons pour offrir un cadre meilleur aux enfants et aux jeunes qu’il accueille.',
+    utaimPhotos: ['Centre d’éducation spécialisée, UTAIM Kébili.', 'La cour du centre, à aménager.', 'Le minibus du centre, à remettre en état.'],
+    demoEyebrow: 'Démo', demoTitle: 'Next Gen en 30 secondes',
+    demoSteps: ['Je décris mon besoin, un voisin proche le voit sur la carte, il accepte, et nous nous retrouvons.', 'Votre demande apparaît près de vous : seul votre prénom et une position approximative sont publics.', 'Un voisin accepte de vous aider. Vous vous contactez et convenez d’un rendez-vous.'],
+    impactEyebrow: 'L’impact, en direct', impactTitle: 'Chiffres réels, issus de la plateforme.',
+    impactLabels: ['demandes publiées', 'en attente d’aide', 'aides terminées', 'associations partenaires', 'langues'],
+    storyEyebrow: 'ARIM · NEXT GEN', storyTitle: 'Notre histoire',
+    storyMilestones: [
+      ['Le défi', 'Notre groupe choisit un projet de développement durable autour du handicap.'],
+      ['Les rencontres', 'Nous rencontrons l’ARIM Sousse, puis l’UTAIM Kébili, et les personnes qu’elles accompagnent.'],
+      ['Les mots doux', 'Cœurs, messages et empreintes : nous créons ensemble.'],
+      ['L’idée', 'Un constat simple : demander de l’aide doit être facile. Next Gen naît.'],
+      ['La plateforme', 'Nous construisons le site en trois langues, avec carte et accessibilité.'],
+      ['5 décembre', 'Présentation du projet.'],
+    ],
+    teamEyebrow: 'FSEGMA', teamTitle: 'L’équipe', teamText: 'Des étudiantes et étudiants de la FSEGMA, unis par un même projet.',
+    faqTitle: 'Questions fréquentes',
+    faq: [
+      ['Est-ce gratuit ?', 'Oui. Next Gen est gratuit, que vous demandiez ou que vous offriez de l’aide.'],
+      ['Mon numéro est-il public ?', 'Non. Il n’est montré qu’à la personne qui accepte votre demande.'],
+      ['Qui peut aider ?', 'Toute personne disponible près de chez vous : voisins, étudiants, bénévoles.'],
+      ['Et en cas d’urgence ?', 'Next Gen n’est pas un service d’urgence. En cas d’urgence médicale en Tunisie, appelez le 190.'],
+    ],
+  },
+  en: {
+    navRequests: 'Requests', navHow: 'How it works', navArim: 'ARIM', navStory: 'Our story',
+    donate: 'Make a donation', arimEyebrow: 'Our commitment', arimTitle: 'Everyone deserves a helping hand.',
+    arimText: 'Next Gen is a community-support platform imagined with and for people with disabilities. Asking for help should be simple, dignified and safe.',
+    utaimEyebrow: 'Our second partner', utaimTitle: 'UTAIM Kébili: a centre that needs our support.',
+    utaimText: 'We also visited the UTAIM special-education centre in Kébili. Compared with ARIM, it needs renovations and donations to provide a better environment for the children and young people it welcomes.',
+    utaimPhotos: ['UTAIM special-education centre in Kébili.', 'The centre courtyard, ready to be improved.', 'The centre minibus, in need of repair.'],
+    demoEyebrow: 'Demo', demoTitle: 'Next Gen in 30 seconds',
+    demoSteps: ['I describe what I need, a nearby neighbour sees it on the map, offers help, and we meet.', 'Your request appears nearby: only your first name and an approximate location are public.', 'A neighbour offers to help. You connect and arrange a meeting.'],
+    impactEyebrow: 'Our impact, live', impactTitle: 'Real numbers from the platform.',
+    impactLabels: ['requests published', 'waiting for help', 'requests resolved', 'partner associations', 'languages'],
+    storyEyebrow: 'ARIM · NEXT GEN', storyTitle: 'Our story',
+    storyMilestones: [
+      ['The challenge', 'Our group chooses a sustainable-development project focused on disability.'],
+      ['The visits', 'We meet ARIM Sousse, then UTAIM Kébili, and the people they support.'],
+      ['Kind messages', 'Hearts, messages and handprints: we create together.'],
+      ['The idea', 'One simple insight: asking for help should be easy. Next Gen is born.'],
+      ['The platform', 'We build an accessible website in three languages, with a map.'],
+      ['5 December', 'Project presentation.'],
+    ],
+    teamEyebrow: 'FSEGMA', teamTitle: 'The team', teamText: 'FSEGMA students, united by one shared project.',
+    faqTitle: 'Frequently asked questions',
+    faq: [
+      ['Is it free?', 'Yes. The platform is free to ask for help and to offer a helping hand.'],
+      ['Is my phone number public?', 'Your number is shared only with the person who accepts your request.'],
+      ['Who can help?', 'Anyone in your neighbourhood who wants to offer respectful, suitable help.'],
+      ['What if it is an emergency?', 'For a medical emergency or immediate danger, contact the emergency services directly.'],
+    ],
+  },
+  ar: {
+    navRequests: 'الطلبات', navHow: 'كيف تعمل', navArim: 'ARIM', navStory: 'قصتنا',
+    donate: 'تبرع', arimEyebrow: 'التزامنا', arimTitle: 'لكل شخص الحق في يدٍ تمدّ له.',
+    arimText: 'Next Gen منصة للتكافل صُممت مع الأشخاص ذوي الإعاقة ومن أجلهم. طلب المساعدة يجب أن يكون بسيطًا وكريمًا وآمنًا.',
+    utaimEyebrow: 'شريكنا الثاني', utaimTitle: 'UTAIM قبلي: مركز يحتاج إلى دعمنا.',
+    utaimText: 'زرنا أيضًا مركز التربية المختصة التابع لـ UTAIM في قبلي. يحتاج المركز إلى الترميم والتبرعات لتوفير بيئة أفضل للأطفال والشباب الذين يستقبلهم.',
+    utaimPhotos: ['مركز التربية المختصة UTAIM في قبلي.', 'ساحة المركز بحاجة إلى التهيئة.', 'حافلة المركز بحاجة إلى الإصلاح.'],
+    demoEyebrow: 'تجربة', demoTitle: 'Next Gen في 30 ثانية',
+    demoSteps: ['أشرح حاجتي، فيراها جار قريب على الخريطة، ويعرض المساعدة، ثم نلتقي.', 'يظهر طلبك بالقرب منك: اسمك الأول وموقع تقريبي فقط للعموم.', 'يعرض أحد الجيران المساعدة، وتتواصلان لتحديد موعد.'],
+    impactEyebrow: 'أثرنا مباشرة', impactTitle: 'أرقام حقيقية من المنصة.',
+    impactLabels: ['طلبات منشورة', 'بانتظار المساعدة', 'طلبات تم حلها', 'جمعيات شريكة', 'لغات'],
+    storyEyebrow: 'ARIM · NEXT GEN', storyTitle: 'قصتنا',
+    storyMilestones: [
+      ['التحدي', 'اختارت مجموعتنا مشروعًا للتنمية المستدامة حول الإعاقة.'],
+      ['اللقاءات', 'زرنا ARIM سوسة ثم UTAIM قبلي والتقينا بالأشخاص الذين يرافقونهم.'],
+      ['كلمات لطيفة', 'قلوب ورسائل وبصمات: صنعناها معًا.'],
+      ['الفكرة', 'فكرة بسيطة: يجب أن يكون طلب المساعدة سهلًا. ومن هنا بدأت Next Gen.'],
+      ['المنصة', 'أنشأنا موقعًا متاحًا بثلاث لغات مع خريطة.'],
+      ['5 ديسمبر', 'عرض المشروع.'],
+    ],
+    teamEyebrow: 'FSEGMA', teamTitle: 'الفريق', teamText: 'طلاب وطالبات من FSEGMA يجمعهم مشروع واحد.',
+    faqTitle: 'الأسئلة الشائعة',
+    faq: [
+      ['هل الخدمة مجانية؟', 'نعم، استخدام المنصة لطلب المساعدة أو تقديمها مجاني.'],
+      ['هل رقم هاتفي ظاهر للعموم؟', 'لا، لا يُشارك رقمك إلا مع الشخص الذي يقبل طلبك.'],
+      ['من يمكنه تقديم المساعدة؟', 'أي شخص من حيّك يرغب في تقديم مساعدة مناسبة وبكل احترام.'],
+      ['ماذا أفعل في حالة الطوارئ؟', 'في حالة طبية طارئة أو خطر مباشر، اتصل بخدمات الطوارئ مباشرة.'],
+    ],
+  },
+};
+
+const categories: Category[] = ['medical', 'mobility', 'daily', 'transport', 'orientation', 'emergency'];
 const categoryIcon: Record<Category, typeof Accessibility> = {
-  mobility: Accessibility, orientation: Navigation, medical: HeartHandshake,
-  transport: Users, daily: HandHeart, emergency: CircleHelp,
+  mobility: Users, orientation: Accessibility, medical: HeartHandshake,
+  transport: Navigation, daily: HandHeart, emergency: CircleHelp,
 };
 const categoryName: Record<Category, Record<Language, string>> = {
-  mobility: { fr: 'Mobilité / fauteuil roulant', en: 'Mobility / wheelchair', ar: 'التنقل / كرسي متحرك' },
-  orientation: { fr: 'Traversée / orientation', en: 'Crossing / directions', ar: 'عبور / توجيه' },
-  medical: { fr: 'Médical / pharmacie', en: 'Medical / pharmacy', ar: 'طبي / صيدلية' },
+  medical: { fr: 'Médicaments', en: 'Medication', ar: 'أدوية' },
+  mobility: { fr: 'Courses', en: 'Groceries', ar: 'مشتريات' },
+  daily: { fr: 'Tâches ménagères', en: 'Housework', ar: 'أعمال منزلية' },
   transport: { fr: 'Transport', en: 'Transport', ar: 'نقل' },
-  daily: { fr: 'Aide quotidienne', en: 'Everyday assistance', ar: 'مساعدة يومية' },
-  emergency: { fr: 'Urgence immédiate', en: 'Immediate emergency', ar: 'حالة طارئة' },
+  orientation: { fr: 'Compagnie', en: 'Companionship', ar: 'مرافقة' },
+  emergency: { fr: 'Autre', en: 'Other', ar: 'أخرى' },
 };
 const tunisCenter: [number, number] = [36.8065, 10.1815];
-const blankForm = { name: '', phone: '', category: 'mobility' as Category, description: '', urgency: 'normal' as 'normal' | 'urgent' };
+const blankForm = { name: '', phone: '', category: 'daily' as Category, description: '', urgency: 'normal' as 'normal' | 'urgent' };
 const pinIcon = (status: Status, isOwn = false) => L.divIcon({
   className: 'request-pin-wrap',
   html: `<span class="request-pin ${status === 'HELPER_ON_THE_WAY' ? 'pin-blue' : 'pin-pink'} ${isOwn ? 'pin-own' : ''}"><span></span></span>`,
@@ -279,15 +460,20 @@ function App() {
   const [fontSize, setFontSize] = useState(1);
   const [requests, setRequests] = useState<HelpRequest[]>([]);
   const [form, setForm] = useState(blankForm);
+  const [city, setCity] = useState('');
+  const [when, setWhen] = useState('');
   const [position, setPosition] = useState<[number, number]>(tunisCenter);
   const [hasLocation, setHasLocation] = useState(false);
   const [address, setAddress] = useState('');
   const [locationMessage, setLocationMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<Category | 'all'>('all');
-  const [tab, setTab] = useState<'active' | 'helped'>('active');
+  const [cityFilter, setCityFilter] = useState('');
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const [tab, setTab] = useState<RequestTab>('open');
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
-  const [modal, setModal] = useState<{ type: 'code' | 'volunteer' | 'success'; request?: HelpRequest; code?: string } | null>(null);
+  const [modal, setModal] = useState<{ type: 'code' | 'volunteer' | 'success' | 'donation'; request?: HelpRequest; code?: string } | null>(null);
+  const [donationAssociation, setDonationAssociation] = useState<'arim' | 'utaim'>('arim');
   const [codeInput, setCodeInput] = useState('');
   const [helperName, setHelperName] = useState('');
   const [eta, setEta] = useState('10');
@@ -297,6 +483,13 @@ function App() {
   const [apiOnline, setApiOnline] = useState(true);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const t = copy[language];
+  const e = editorial[language];
+  const d = donationCopy[language];
+  const demoSlides = demoSlideCopy[language];
+  const [demoStep, setDemoStep] = useState(0);
+  const [demoPlaying, setDemoPlaying] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [scrollProgress, setScrollProgress] = useState(0);
   const ownedIds = useMemo(() => {
     try { return new Set<string>(JSON.parse(localStorage.getItem('nextgen-owned') || '[]')); }
     catch (reason) {
@@ -306,9 +499,40 @@ function App() {
   }, [modal]);
   const activeRequests = useMemo(() => requests.filter((request) => request.status !== 'HELPED'), [requests]);
   const filteredRequests = useMemo(() => {
-    return requests.filter((request) => (tab === 'helped' ? request.status === 'HELPED' : request.status !== 'HELPED') && (filter === 'all' || request.category === filter))
+    return requests.filter((request) => (tab === 'open' ? request.status === 'NEEDS_HELP' : request.status === 'HELPER_ON_THE_WAY')
+      && (filter === 'all' || request.category === filter)
+      && (!cityFilter.trim() || (request.city || request.address).toLocaleLowerCase().includes(cityFilter.trim().toLocaleLowerCase()))
+      && (!urgentOnly || request.urgency === 'urgent'))
       .sort((a, b) => Number(b.urgency === 'urgent') - Number(a.urgency === 'urgent') || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [filter, requests, tab]);
+  }, [cityFilter, filter, requests, tab, urgentOnly]);
+  useEffect(() => {
+    if (!demoPlaying || reducedMotion) return;
+    const timer = window.setInterval(() => setDemoStep((step) => (step + 1) % e.demoSteps.length), 7000);
+    return () => window.clearInterval(timer);
+  }, [demoPlaying, e.demoSteps.length, reducedMotion]);
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updatePreference = () => {
+      setReducedMotion(preference.matches);
+      setDemoPlaying(!preference.matches);
+    };
+    updatePreference();
+    preference.addEventListener('change', updatePreference);
+    return () => preference.removeEventListener('change', updatePreference);
+  }, []);
+  useEffect(() => {
+    const updateProgress = () => {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      setScrollProgress(scrollable > 0 ? Math.min(100, Math.max(0, window.scrollY / scrollable * 100)) : 0);
+    };
+    updateProgress();
+    window.addEventListener('scroll', updateProgress, { passive: true });
+    window.addEventListener('resize', updateProgress);
+    return () => {
+      window.removeEventListener('scroll', updateProgress);
+      window.removeEventListener('resize', updateProgress);
+    };
+  }, []);
   const refreshRequests = useCallback(async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/api/requests`);
@@ -329,8 +553,10 @@ function App() {
   useEffect(() => {
     if (!modal) return;
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    const focusable = dialog?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])');
+    const focusable = dialog?.querySelectorAll<HTMLElement>('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])');
     const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     focusable?.[0]?.focus();
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') setModal(null);
@@ -348,6 +574,7 @@ function App() {
     document.addEventListener('keydown', closeOnEscape);
     return () => {
       document.removeEventListener('keydown', closeOnEscape);
+      document.body.style.overflow = previousOverflow;
       previousFocus?.focus();
     };
   }, [modal]);
@@ -433,7 +660,7 @@ function App() {
     try {
       const response = await fetch(`${API_BASE_URL}/api/requests`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, latitude: position[0], longitude: position[1], address: address || `${position[0].toFixed(5)}, ${position[1].toFixed(5)}` }),
+        body: JSON.stringify({ ...form, city: city.trim(), when: when.trim(), latitude: position[0], longitude: position[1], address: address || `${position[0].toFixed(5)}, ${position[1].toFixed(5)}` }),
       });
       const payload = await response.json() as { request?: HelpRequest; code?: string; error?: string };
       if (!response.ok || !payload.request || !payload.code) throw new Error(payload.error || 'Request was not accepted');
@@ -448,6 +675,8 @@ function App() {
         console.error('Unable to save request ownership locally', reason);
       }
       setForm(blankForm);
+      setCity('');
+      setWhen('');
       setModal({ type: 'success', request: payload.request, code: payload.code });
       setNotice(storageAvailable ? t.requestSent : t.storageWarning);
       window.setTimeout(() => setNotice(''), 6500);
@@ -484,8 +713,21 @@ function App() {
     setModal({ type: 'code', request });
   }
   const toggleTheme = (next: 'light' | 'dark' | 'contrast') => setTheme(next);
+  const openDonation = (association: 'arim' | 'utaim' = 'arim') => {
+    setDonationAssociation(association);
+    setModal({ type: 'donation' });
+  };
+  const handleDonationTabKey = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const next = donationAssociation === 'arim' ? 'utaim' : 'arim';
+    setDonationAssociation(next);
+    document.getElementById(`donation-tab-${next}`)?.focus();
+  };
+  const terrainCaptions = [t.galleryPhoto1, t.galleryPhoto2, t.galleryPhoto3];
   return (
     <div className="app-shell">
+      <div className="scroll-progress" aria-hidden="true"><span style={{ width: `${scrollProgress}%` }} /></div>
       <a className="skip-link" href="#main">{language === 'fr' ? 'Aller au contenu principal' : language === 'en' ? 'Skip to main content' : 'انتقل إلى المحتوى الرئيسي'}</a>
       <div className="access-bar">
         <div className="access-inner">
@@ -509,11 +751,11 @@ function App() {
       <header className="site-header">
         <div className="nav-inner">
           <a className="brand" href="#top" aria-label={language === 'fr' ? 'NEXT GEN — accueil' : language === 'en' ? 'NEXT GEN — home' : 'NEXT GEN — الصفحة الرئيسية'}>
-            <img src={assetUrl('nextgen-logo.jpeg')} alt="" className="brand-mark" />
-            <span className="brand-copy"><strong>NEXT GEN</strong><small>{t.tagline}</small></span>
+            <img src={assetUrl('nextgen-logo-transparent.png')} alt="" className="brand-mark" />
+            <span className="brand-copy"><small>{t.tagline}</small></span>
           </a>
           <nav className="main-nav" aria-label={language === 'fr' ? 'Navigation principale' : language === 'en' ? 'Main navigation' : 'التنقل الرئيسي'}>
-            <a href="#help">{t.navHelp}</a><a href="#mission">{t.navAbout}</a><a href="#community">{t.navGallery}</a>
+            <a href="#demandes">{e.navRequests}</a><a href="#comment">{e.navHow}</a><a href="#arim">{e.navArim}</a><a href="#histoire">{e.navStory}</a>
           </nav>
           <a className="nav-cta" href="#help"><Plus size={17} />{t.cta}</a>
         </div>
@@ -525,8 +767,8 @@ function App() {
             <div className="hero-copy">
               <span className="eyebrow hero-eyebrow"><span className="eyebrow-dot" />{t.badge}</span>
               <h1>{t.heroTitle}</h1>
-              <p>{t.heroText}</p>
-              <div className="hero-actions"><a className="button button-gradient" href="#help"><HeartHandshake size={19} />{t.cta}<ArrowDown size={16} /></a><a className="button button-ghost" href="#requests">{t.seeMap}<Navigation size={17} /></a></div>
+              <p>{language === 'fr' ? 'Un coup de main, tout près de vous. Next Gen met en lien les personnes qui ont besoin d’aide et celles qui peuvent en offrir, partout en Tunisie.' : t.heroText}</p>
+              <div className="hero-actions"><a className="button button-gradient" href="#help"><HeartHandshake size={19} />{t.cta}<ArrowDown size={16} /></a><a className="button button-ghost" href="#demandes">{t.seeMap}<Navigation size={17} /></a><button type="button" className="button button-ghost" onClick={() => openDonation('arim')}><HeartHandshake size={17} />{e.donate}</button></div>
               <div className="hero-proof"><span className="avatar-stack"><i>♡</i><i>+</i><i>♥</i></span><span>{t.people}</span></div>
             </div>
             <section className="hero-art" aria-label={t.community}>
@@ -546,15 +788,15 @@ function App() {
           </div>
           <div className="hero-bottom-curve" />
         </section>
-        <section className="workspace section-wrap" id="requests" aria-labelledby="feed-heading">
+        <section className="workspace section-wrap" id="demandes" aria-labelledby="feed-heading">
           <div className="section-heading workspace-heading">
-            <div><span className="eyebrow">{t.navRequests}</span><h2 id="feed-heading">{language === 'fr' ? 'Un voisin a peut-être déjà la solution.' : language === 'en' ? 'A neighbour may already have the answer.' : 'قد يكون لدى أحد الجيران الحل.'}</h2><p>{activeRequests.length.toLocaleString(language === 'ar' ? 'ar-TN' : language === 'en' ? 'en-US' : 'fr-FR')} {t.active} · {filteredRequests.length.toLocaleString(language === 'ar' ? 'ar-TN' : language === 'en' ? 'en-US' : 'fr-FR')} {t.results}</p></div>
+            <div><span className="eyebrow">{t.navRequests}</span><h2 id="feed-heading">{language === 'fr' ? 'Un voisin a peut-être déjà la solution.' : language === 'en' ? 'A neighbour may already have the answer.' : 'قد يكون لدى أحد الجيران الحل.'}</h2><p>{activeRequests.length.toLocaleString(language === 'ar' ? 'ar-TN' : language === 'en' ? 'en-US' : 'fr-FR')} · {filteredRequests.length.toLocaleString(language === 'ar' ? 'ar-TN' : language === 'en' ? 'en-US' : 'fr-FR')}</p></div>
             <a className="text-link" href="#help">{t.cta}<ArrowDown size={16} /></a>
           </div>
           <div className="workspace-layout">
             <div className="feed-panel">
-              <div className="feed-topline"><div className="feed-tabs" role="tablist" aria-label={t.navRequests}><button type="button" role="tab" aria-selected={tab === 'active'} className={tab === 'active' ? 'feed-tab selected' : 'feed-tab'} onClick={() => setTab('active')}>{t.activeTab}<span>{activeRequests.length}</span></button><button type="button" role="tab" aria-selected={tab === 'helped'} className={tab === 'helped' ? 'feed-tab selected' : 'feed-tab'} onClick={() => setTab('helped')}>{t.helpedTab}</button></div><button type="button" className="filter-button" onClick={() => document.getElementById('category-filter')?.focus()}><ChevronDown size={15} />{t.filters}</button></div>
-              <div className="filter-row"><label htmlFor="category-filter">{t.category}</label><select id="category-filter" value={filter} onChange={(event) => setFilter(event.target.value as Category | 'all')}><option value="all">{t.allCategories}</option>{categories.map((category) => <option value={category} key={category}>{categoryName[category][language]}</option>)}</select></div>
+              <div className="feed-topline"><div className="feed-tabs" role="tablist" aria-label={t.navRequests}><button type="button" role="tab" aria-selected={tab === 'open'} className={tab === 'open' ? 'feed-tab selected' : 'feed-tab'} onClick={() => setTab('open')}>{t.openTab}<span>{requests.filter((request) => request.status === 'NEEDS_HELP').length}</span></button><button type="button" role="tab" aria-selected={tab === 'inProgress'} className={tab === 'inProgress' ? 'feed-tab selected' : 'feed-tab'} onClick={() => setTab('inProgress')}>{t.inProgressTab}<span>{requests.filter((request) => request.status === 'HELPER_ON_THE_WAY').length}</span></button></div><button type="button" className="filter-button" onClick={() => document.getElementById('category-filter')?.focus()}><ChevronDown size={15} />{t.filters}</button></div>
+              <div className="filter-row filter-controls"><select aria-label={t.category} id="category-filter" value={filter} onChange={(event) => setFilter(event.target.value as Category | 'all')}><option value="all">{t.allCategories}</option>{categories.map((category) => <option value={category} key={category}>{categoryName[category][language]}</option>)}</select><input aria-label={t.city} value={cityFilter} onChange={(event) => setCityFilter(event.target.value)} placeholder={t.cityPlaceholder} /><select aria-label={t.urgency} value={urgentOnly ? 'urgent' : 'all'} onChange={(event) => setUrgentOnly(event.target.value === 'urgent')}><option value="all">{t.allUrgencies}</option><option value="urgent">{t.urgentOnly}</option></select></div>
               <div className="request-list" aria-live="polite">
                 {filteredRequests.length === 0 && <div className="empty-state"><div><HeartHandshake size={27} /></div><h3>{t.noRequests}</h3><p>{t.community}</p></div>}
                 {filteredRequests.map((request) => <RequestCard key={request.id} request={request} t={t} language={language} owned={ownedIds.has(request.id)} distance={hasLocation ? distanceKm(position[0], position[1], request.latitude, request.longitude) : undefined} onVolunteer={() => { setHelperName(''); setEta('10'); setModal({ type: 'volunteer', request }); }} onResolve={() => resolveWithCode(request)} onRelease={() => void changeStatus(request, 'NEEDS_HELP')} />)}
@@ -574,48 +816,78 @@ function App() {
           </div>
           <div className="mobile-map-switch" role="group" aria-label={t.map}><button type="button" className={mobileView === 'list' ? 'active' : ''} onClick={() => setMobileView('list')}>{t.list}</button><button type="button" className={mobileView === 'map' ? 'active' : ''} onClick={() => setMobileView('map')}>{t.map}</button></div>
         </section>
-        <section className="how-section">
+        <section className="how-section" id="comment">
           <div className="section-wrap how-inner"><div className="how-intro"><span className="eyebrow">{t.howWorks}</span><h2>{language === 'fr' ? 'Un peu d’entraide, en trois étapes.' : language === 'en' ? 'A little help, in three simple steps.' : 'مساعدة بسيطة في ثلاث خطوات.'}</h2><p>{t.notice}</p></div>
             <div className="steps"><article><span className="step-number">01</span><div className="step-icon"><MessageCircle size={23} /></div><h3>{t.howStep1}</h3></article><article><span className="step-number">02</span><div className="step-icon"><Users size={23} /></div><h3>{t.howStep2}</h3></article><article><span className="step-number">03</span><div className="step-icon"><Check size={23} /></div><h3>{t.howStep3}</h3></article></div>
           </div>
         </section>
-        <section className="mission-section section-wrap" id="mission">
-          <div className="mission-visual"><div className="mission-photo"><img src={assetUrl('photo-1.jpeg')} alt={t.galleryPhoto1} loading="lazy" /></div><div className="mission-quote"><span>“</span><p>{t.noPhoto}</p><small>— NEXT GEN</small></div><div className="mission-dots" /></div>
-          <div className="mission-copy"><span className="eyebrow">{t.missionEyebrow}</span><h2>{t.missionTitle}</h2><p>{t.missionText}</p><ul><li><Check size={16} />{t.missionPoint1}</li><li><Check size={16} />{t.missionPoint2}</li></ul><a href="#help" className="text-link">{t.cta}<ArrowDown size={16} /></a></div>
+        <section className="demo-section section-wrap" aria-labelledby="demo-heading">
+          <div className="demo-phone" aria-hidden="true">
+            {demoSlides.map((slide, index) => <div key={slide.caption} className={`demo-phone-slide ${demoStep === index ? 'active' : ''}`}><span>{slide.emoji}</span><strong>{slide.caption}</strong></div>)}
+          </div>
+          <div className="demo-copy"><span className="eyebrow">{e.demoEyebrow}</span><h2 id="demo-heading">{e.demoTitle}</h2><p>{e.demoSteps[demoStep]}</p><div className="demo-controls" role="group" aria-label={e.demoTitle}>{e.demoSteps.map((_, index) => <button key={index} type="button" className={`demo-progress ${demoStep === index ? 'active' : ''}`} aria-pressed={demoStep === index} aria-label={`${index + 1}`} onClick={() => setDemoStep(index)} />)}</div><button type="button" className="demo-playback" disabled={reducedMotion} onClick={() => setDemoPlaying((playing) => !playing)}>{reducedMotion ? (language === 'fr' ? 'Lecture' : language === 'en' ? 'Play' : 'تشغيل') : demoPlaying ? 'Pause' : language === 'fr' ? 'Lecture' : language === 'en' ? 'Play' : 'تشغيل'}</button></div>
         </section>
+        <section className="mission-section section-wrap" id="arim">
+          <div className="mission-visual"><div className="mission-photo"><img src={photo9} alt={t.galleryPhoto1} loading="lazy" /></div><div className="mission-quote"><p>{t.noPhoto}</p><small>— NEXT GEN</small></div><div className="mission-dots" /></div>
+          <div className="mission-copy"><span className="eyebrow">{e.arimEyebrow}</span><h2>{e.arimTitle}</h2><p>{e.arimText}</p><ul><li><Check size={16} />{t.missionPoint1}</li><li><Check size={16} />{t.missionPoint2}</li><li><Check size={16} />{language === 'fr' ? 'Trois langues : français, arabe, anglais.' : language === 'en' ? 'Three languages: French, Arabic and English.' : 'ثلاث لغات: الفرنسية والعربية والإنجليزية.'}</li></ul><div className="partner-note"><span className="partner-heart" aria-hidden="true">♥</span><strong>ARIM Sousse · {language === 'fr' ? 'Association Régionale des Insuffisants Moteurs et Polyhandicapés' : language === 'en' ? 'Regional Association for People with Motor Disabilities' : 'الجمعية الجهوية للمعوقين حركيًا ومتعددي الإعاقة'}</strong></div><p>{language === 'fr' ? 'Nous avons rencontré l’ARIM, l’Association Régionale des Insuffisants Moteurs et Polyhandicapés de Sousse. Notre visite, les personnes rencontrées et les messages partagés ont inspiré cette plateforme.' : language === 'en' ? 'We met with ARIM, the Regional Association for People with Motor Disabilities and Multiple Disabilities in Sousse. Our visit, the people we met and the messages we shared inspired this platform.' : 'زرنا جمعية ARIM، الجمعية الجهوية للمعوقين حركيًا ومتعددي الإعاقة في سوسة. ألهمتنا زيارتنا والأشخاص الذين التقيناهم والرسائل التي تبادلناها لإنشاء هذه المنصة.'}</p><button type="button" className="text-link" onClick={() => openDonation('arim')}>{e.donate}<ArrowDown size={16} /></button></div>
+        </section>
+        <section className="utaim-section" id="utaim"><div className="section-wrap"><div className="utaim-intro"><span className="eyebrow">{e.utaimEyebrow}</span><h2>{e.utaimTitle}</h2><p>{e.utaimText}</p></div><div className="utaim-gallery">{e.utaimPhotos.map((caption, index) => <figure key={caption}><img src={utaimPhotos[index]} alt={caption} loading="lazy" /><figcaption><span className="utaim-caption">{caption}</span><span className="utaim-count">0{index + 1} / 03</span></figcaption></figure>)}</div><button type="button" className="button button-gradient utaim-donate" onClick={() => openDonation('utaim')}><HeartHandshake size={17} />{language === 'fr' ? 'Faire un don à l’UTAIM' : language === 'en' ? 'Donate to UTAIM' : 'التبرع لـ UTAIM'}</button></div></section>
+        <section className="impact-section section-wrap"><span className="eyebrow">{e.impactEyebrow}</span><h2>{e.impactTitle}</h2><div className="impact-grid"><article><strong>{requests.length}</strong><span>{e.impactLabels[0]}</span></article><article><strong>{activeRequests.length}</strong><span>{e.impactLabels[1]}</span></article><article><strong>{requests.filter((request) => request.status === 'HELPED').length}</strong><span>{e.impactLabels[2]}</span></article><article><strong>2</strong><span>{e.impactLabels[3]}</span></article><article><strong>3</strong><span>{e.impactLabels[4]}</span></article></div></section>
+        <section className="story-section" id="histoire"><div className="section-wrap"><span className="eyebrow">{e.storyEyebrow}</span><h2>{e.storyTitle}</h2><ol className="story-timeline">{e.storyMilestones.map(([title, description]) => <li key={title}><span className="timeline-number" aria-hidden="true" /><div><h3>{title}</h3><p>{description}</p></div></li>)}</ol></div></section>
         <section className="community-section" id="community"><div className="section-wrap community-inner"><div className="section-heading community-heading"><div><span className="eyebrow">{t.galleryEyebrow}</span><h2>{t.galleryTitle}</h2><p>{t.galleryText}</p></div></div>
           <div className="gallery-grid">
-            <article className="gallery-card"><img src={assetUrl('photo-2.jpeg')} alt={t.galleryPhoto1} loading="lazy" /><div className="gallery-caption"><span>{t.galleryPhoto1}</span><small>01 / 06</small></div></article>
-            <article className="gallery-card"><img src={assetUrl('photo-3.jpeg')} alt={t.galleryPhoto2} loading="lazy" /><div className="gallery-caption"><span>{t.galleryPhoto2}</span><small>02 / 06</small></div></article>
-            <article className="gallery-card"><img src={assetUrl('photo-4.jpeg')} alt={t.galleryPhoto3} loading="lazy" /><div className="gallery-caption"><span>{t.galleryPhoto3}</span><small>03 / 06</small></div></article>
-            <article className="gallery-card"><img src={assetUrl('photo-5.jpeg')} alt={t.galleryPhoto4} loading="lazy" /><div className="gallery-caption"><span>{t.galleryPhoto4}</span><small>04 / 06</small></div></article>
-            <article className="gallery-card"><img src={assetUrl('photo-6.jpeg')} alt={t.galleryPhoto5} loading="lazy" /><div className="gallery-caption"><span>{t.galleryPhoto5}</span><small>05 / 06</small></div></article>
-            <article className="gallery-card"><img src={assetUrl('photo-7.jpeg')} alt={t.galleryPhoto6} loading="lazy" /><div className="gallery-caption"><span>{t.galleryPhoto6}</span><small>06 / 06</small></div></article>
+            {terrainPhotos.map((photo, index) => <article className="gallery-card" key={terrainCaptions[index]}><img src={photo} alt={terrainCaptions[index]} loading="lazy" /><div className="gallery-caption"><span>{terrainCaptions[index]}</span><small>0{index + 1} / 03</small></div></article>)}
           </div>
         </div></section>
-        <section className="request-section" id="help"><div className="section-wrap request-layout"><div className="request-intro"><span className="eyebrow">{t.cta}</span><h2>{t.requestTitle}</h2><p>{t.requestText}</p><div className="privacy-note"><ShieldCheck size={21} /><span>{t.notice}</span></div><div className="request-support"><span className="support-icon"><HeartHandshake size={20} /></span><span><b>{t.community}</b><small>{t.people}</small></span></div></div>
+        <section className="team-section section-wrap"><img src={photo8} alt={t.galleryPhoto3} loading="lazy" /><div><span className="eyebrow">{e.teamEyebrow}</span><h2>{e.teamTitle}</h2><p>{e.teamText}</p></div></section>
+        <section className="request-section" id="help"><div className="section-wrap request-layout"><div className="request-intro"><span className="eyebrow">{t.cta}</span><h2>{t.requestTitle}</h2><p>{t.requestText}</p><div className="privacy-note"><ShieldCheck size={21} /><span>{t.requestPrivacy}</span></div><div className="request-support"><span className="support-icon"><HeartHandshake size={20} /></span><span><b>{t.community}</b><small>{t.people}</small></span></div></div>
           <form className="help-form" onSubmit={(event) => void publishRequest(event)}>
             <p className="form-required">{t.requiredFields}</p>
             <div className="form-row"><label>{t.fullName} <span>*</span><input required autoComplete="name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder={language === 'fr' ? 'Nom et prénom' : language === 'en' ? 'Full name' : 'الاسم واللقب'} /></label><label>{t.phone} <span>*</span><input required autoComplete="tel" inputMode="tel" type="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="+216 20 000 000" /></label></div>
             <label>{t.category} <span>*</span><select required value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value as Category })}>{categories.map((category) => <option key={category} value={category}>{categoryName[category][language]}</option>)}</select></label>
             <label>{t.description} <span>*</span><span className="textarea-wrap"><textarea required rows={4} maxLength={500} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder={language === 'fr' ? 'Expliquez-nous ce qui vous aiderait…' : language === 'en' ? 'Tell us what would help you…' : 'أخبرنا كيف يمكننا مساعدتك…'} /><button className={`voice-button ${listening ? 'recording' : ''}`} type="button" onClick={toggleVoice} aria-label={listening ? t.speaking : t.microphone} title={listening ? t.speaking : t.microphone}><Mic size={18} /></button></span>{listening && <small className="field-hint" aria-live="polite">{t.speaking}</small>}</label>
+            <div className="form-row"><label>{t.city} <span>*</span><input required maxLength={100} value={city} onChange={(event) => setCity(event.target.value)} placeholder={t.cityPlaceholder} /></label><label>{t.when} <span>*</span><input required maxLength={100} value={when} onChange={(event) => setWhen(event.target.value)} placeholder={t.whenPlaceholder} /></label></div>
             <fieldset className="urgency-field"><legend>{t.urgency} <span>*</span></legend><label className={`urgency-option ${form.urgency === 'normal' ? 'selected' : ''}`}><input type="radio" name="urgency" value="normal" checked={form.urgency === 'normal'} onChange={() => setForm({ ...form, urgency: 'normal' })} /><span className="urgency-dot normal-dot" />{t.normal}</label><label className={`urgency-option urgent-option ${form.urgency === 'urgent' ? 'selected' : ''}`}><input type="radio" name="urgency" value="urgent" checked={form.urgency === 'urgent'} onChange={() => setForm({ ...form, urgency: 'urgent' })} /><span className="urgency-dot urgent-dot" />{t.urgent}</label></fieldset>
-            <div className="form-map-heading"><strong>{t.location} <span>*</span></strong><button type="button" className="location-button" onClick={useCurrentLocation}><LocateFixed size={16} />{t.locate}</button></div>
+            <div className="form-map-heading"><strong>{t.location}</strong><button type="button" className="location-button" onClick={useCurrentLocation}><LocateFixed size={16} />{t.locate}</button></div>
             <p className="field-hint">{locationMessage || t.mapPinHint}</p>
             <div className="form-map"><MapContainer center={position} zoom={14} scrollWheelZoom={false} className="pin-map"><TileLayer attribution='&copy; OpenStreetMap' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapClick onPick={choosePosition} /><RecenterMap position={position} /><Marker position={position} icon={userPin} draggable eventHandlers={{ dragend: (event) => { const point = (event.target as L.Marker).getLatLng(); choosePosition(point.lat, point.lng); } }} /></MapContainer><div className="address-chip"><MapPin size={14} />{address || 'Tunis, Tunisie'}</div></div>
             {error && <p className="form-error" role="alert">{error}</p>}
             <button type="submit" className="button button-gradient publish-button" disabled={loading}><Send size={17} />{loading ? (language === 'fr' ? 'Publication…' : language === 'en' ? 'Publishing…' : 'جارٍ النشر…') : t.publish}</button>
           </form>
         </div></section>
+        <section className="partner-donation" id="partners"><div className="section-wrap"><div><h2>{language === 'fr' ? 'Soutenir l’ARIM' : language === 'en' ? 'Support ARIM' : 'ادعموا ARIM'}</h2><p>{language === 'fr' ? 'Chaque geste aide les personnes en situation de handicap moteur et de polyhandicap de la région de Sousse. Contactez directement l’association pour donner.' : language === 'en' ? 'Every gesture helps people with motor disabilities and multiple disabilities in the Sousse region. Contact the association directly to donate.' : 'كل مبادرة تساعد الأشخاص ذوي الإعاقة الحركية والمتعددة في منطقة سوسة. تواصلوا مباشرة مع الجمعية للتبرع.'}</p></div><div className="partner-actions"><button type="button" onClick={() => openDonation('arim')}><HeartHandshake size={17} />ARIM Sousse</button><button type="button" onClick={() => openDonation('utaim')}><HeartHandshake size={17} />UTAIM Kébili</button></div></div></section>
+        <section className="faq-section section-wrap"><h2>{e.faqTitle}</h2><div className="faq-list">{e.faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}</div></section>
       </main>
-      <footer className="site-footer"><div className="footer-inner"><a className="brand footer-brand" href="#top"><img src={assetUrl('nextgen-logo.jpeg')} alt="" className="brand-mark" /><span className="brand-copy"><strong>NEXT GEN</strong><small>{t.tagline}</small></span></a><p>{t.missionText}</p><div className="footer-bottom"><span>© {new Date().getFullYear()} NEXT GEN · Tunisie</span><span>{language === 'fr' ? 'Fait avec cœur, pour tous.' : language === 'en' ? 'Made with care, for everyone.' : 'صُنع بمحبة، للجميع.'} <span aria-hidden="true">♡</span></span></div></div></footer>
+      <footer className="site-footer"><div className="footer-inner"><a className="brand footer-brand" href="#top"><span className="brand-copy"><strong>NEXT GEN</strong></span></a><p>{language === 'fr' ? 'Next Gen est un projet étudiant de développement durable, conçu avec et pour les personnes en situation de handicap, en partenariat avec l’ARIM Sousse. C’est un prototype : il met les gens en relation mais ne vérifie pas les identités.' : language === 'en' ? 'Next Gen is a student sustainable-development project, created with and for people with disabilities, in partnership with ARIM Sousse. This prototype connects people but does not verify identities.' : 'Next Gen مشروع طلابي للتنمية المستدامة، صُمم مع الأشخاص ذوي الإعاقة ومن أجلهم، بالشراكة مع ARIM سوسة. هذه نسخة تجريبية تصل بين الأشخاص لكنها لا تتحقق من هوياتهم.'}</p><div className="footer-contact"><a href="tel:+21673826666">ARIM Sousse · 73 826 666</a><a href="mailto:arimsousse@gmail.com">arimsousse@gmail.com</a></div><div className="footer-bottom"><span>© {new Date().getFullYear()} NEXT GEN · Tunisie</span><span>{language === 'fr' ? 'Fait avec cœur, pour tous.' : language === 'en' ? 'Made with care, for everyone.' : 'صُنع بمحبة، للجميع.'} <span aria-hidden="true">♡</span></span></div></div></footer>
       <div className="sr-only" aria-live="polite">{notice}</div>
       {notice && <div className="toast" role="status"><Check size={18} />{notice}<button type="button" onClick={() => setNotice('')} aria-label={t.close}><X size={17} /></button></div>}
-      {modal && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null); }}><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+      {modal && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setModal(null); }}><section className={modal.type === 'donation' ? 'dialog donation-dialog' : 'dialog'} role="dialog" aria-modal="true" aria-labelledby="dialog-title">
         <button className="dialog-close" type="button" onClick={() => setModal(null)} aria-label={t.close}><X size={20} /></button>
         {modal.type === 'success' && <><div className="dialog-icon success-icon"><Check size={26} /></div><span className="eyebrow">{t.confirmation}</span><h2 id="dialog-title">{t.requestSent}</h2><p>{t.confirmText}</p><div className="confirmation-code">{modal.code}</div><button type="button" className="button button-gradient dialog-action" onClick={() => setModal(null)}>{t.close}</button></>}
         {modal.type === 'code' && modal.request && <><div className="dialog-icon"><ShieldCheck size={25} /></div><span className="eyebrow">{t.confirmation}</span><h2 id="dialog-title">{t.ownResolved}</h2><p>{t.confirmText}</p><form onSubmit={(event) => { event.preventDefault(); void changeStatus(modal.request!, 'HELPED', { code: codeInput }); }}><label>{t.confirmCode}<input autoFocus required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={codeInput} onChange={(event) => setCodeInput(event.target.value.replace(/\D/g, '').slice(0, 4))} placeholder={t.codePlaceholder} /></label>{error && <p className="form-error" role="alert">{error}</p>}<button type="submit" className="button button-gradient dialog-action">{t.verify}</button></form></>}
         {modal.type === 'volunteer' && modal.request && <><div className="dialog-icon"><HeartHandshake size={25} /></div><span className="eyebrow">{t.volunteerModal}</span><h2 id="dialog-title">{t.arrive}</h2><p>{modal.request.address}</p><form onSubmit={(event) => { event.preventDefault(); void changeStatus(modal.request!, 'HELPER_ON_THE_WAY', { helperName, eta: Number(eta) }); }}><label>{t.helperName}<input required maxLength={50} autoFocus value={helperName} onChange={(event) => setHelperName(event.target.value)} /></label><label>{t.eta}<span className="minutes-input"><input type="number" min="1" max="240" required value={eta} onChange={(event) => setEta(event.target.value)} /><span>{t.minutes}</span></span></label>{error && <p className="form-error" role="alert">{error}</p>}<button type="submit" className="button button-gradient dialog-action">{t.send}</button></form></>}
+        {modal.type === 'donation' && <div className="donation-dialog-content">
+          <h2 id="dialog-title">{d.title}</h2>
+          <div className="donation-tabs" role="tablist" aria-label={d.title}>
+            <button id="donation-tab-arim" type="button" role="tab" tabIndex={donationAssociation === 'arim' ? 0 : -1} aria-controls="donation-details" aria-selected={donationAssociation === 'arim'} className={donationAssociation === 'arim' ? 'active' : ''} onKeyDown={handleDonationTabKey} onClick={() => setDonationAssociation('arim')}>ARIM Sousse</button>
+            <button id="donation-tab-utaim" type="button" role="tab" tabIndex={donationAssociation === 'utaim' ? 0 : -1} aria-controls="donation-details" aria-selected={donationAssociation === 'utaim'} className={donationAssociation === 'utaim' ? 'active' : ''} onKeyDown={handleDonationTabKey} onClick={() => setDonationAssociation('utaim')}>UTAIM Kébili</button>
+          </div>
+          <div id="donation-details" role="tabpanel" aria-labelledby={`donation-tab-${donationAssociation}`}>
+          <p>{d.contact(donationAssociation === 'arim' ? 'ARIM Sousse' : 'UTAIM Kébili')}</p>
+          <p className="donation-info">{d.noPayment}</p>
+          {donationAssociation === 'arim' ? <div className="donation-contacts">
+            <a className="donation-phone" href="tel:+21673826666" aria-label={`${d.phone}: +216 73 826 666`}>+216 73 826 666</a>
+            <a href="mailto:arimsousse@gmail.com" aria-label={d.email}>arimsousse@gmail.com</a>
+          </div> : <div className="donation-contacts">{UTAIM_DONATION_CONTACT.phone || UTAIM_DONATION_CONTACT.email
+            ? <>{UTAIM_DONATION_CONTACT.phone && <a className="donation-phone" href={`tel:${UTAIM_DONATION_CONTACT.phone}`}>{UTAIM_DONATION_CONTACT.phone}</a>}{UTAIM_DONATION_CONTACT.email && <a href={`mailto:${UTAIM_DONATION_CONTACT.email}`}>{UTAIM_DONATION_CONTACT.email}</a>}</>
+            : <p>{d.unavailable}</p>}</div>}
+          <p className="donation-note">{d.note}</p>
+          <div className="donation-actions">
+            {donationAssociation === 'arim' && <a className="button button-gradient" href="tel:+21673826666"><Phone size={17} />{d.call}</a>}
+            <button type="button" className="button button-outline" onClick={() => setModal(null)}>{t.close}</button>
+          </div>
+          </div>
+        </div>}
       </section></div>}
       {!apiOnline && <div className="offline-banner" role="status">{language === 'fr' ? 'Connexion au service interrompue. Certaines actions peuvent être indisponibles.' : language === 'en' ? 'Service connection interrupted. Some actions may be unavailable.' : 'انقطع الاتصال بالخدمة. قد لا تتوفر بعض الإجراءات.'}</div>}
     </div>
@@ -636,7 +908,7 @@ function RequestCard({ request, t, language, owned, distance, onVolunteer, onRes
     {request.status === 'HELPED' && <div className="resolved-banner"><Check size={16} />{t.alreadyHelped}</div>}
     {request.urgency === 'urgent' && request.status !== 'HELPED' && <span className="urgent-badge">{t.urgentLabel}</span>}
     <p className="request-description">{request.description}</p>
-    <div className="request-meta"><span><MapPin size={14} />{request.address}</span>{distance !== undefined && request.status !== 'HELPED' && <span><Navigation size={13} />{distance.toFixed(1)} km {t.fromYou}</span>}{request.status === 'HELPER_ON_THE_WAY' && request.helperName && <span><HeartHandshake size={14} />{request.helperName}{request.eta ? ` · ${request.eta} ${t.minutes}` : ''}</span>}</div>
+    <div className="request-meta"><span><MapPin size={14} />{request.city || request.address}</span>{request.when && <span><Clock3 size={13} />{request.when}</span>}{distance !== undefined && request.status !== 'HELPED' && <span><Navigation size={13} />{distance.toFixed(1)} km {t.fromYou}</span>}{request.status === 'HELPER_ON_THE_WAY' && request.helperName && <span><HeartHandshake size={14} />{request.helperName}{request.eta ? ` · ${request.eta} ${t.minutes}` : ''}</span>}</div>
     {request.status !== 'HELPED' && <div className="request-actions">
       {phoneLink && <a className="action-button" href={`tel:${phoneLink}`}><Phone size={15} />{t.call}</a>}
       {phoneLink && <a className="action-button" href={whatsapp} target="_blank" rel="noreferrer"><MessageCircle size={15} />{t.whatsapp}</a>}

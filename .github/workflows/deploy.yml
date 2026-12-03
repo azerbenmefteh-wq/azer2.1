@@ -31,7 +31,7 @@ jobs:
       - name: Build frontend
         run: npm run build
         env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://nextgen-aide-api.onrender.com' }}
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

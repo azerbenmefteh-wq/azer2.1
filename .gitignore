@@ -4,3 +4,6 @@ dist-server/
 .env
 .DS_Store
 server/data/requests.json
+
+# Local Netlify folder
+.netlify

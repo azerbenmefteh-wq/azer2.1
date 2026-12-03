@@ -28,8 +28,7 @@ GitHub Pages héberge uniquement l’interface. Pour publier et synchroniser les
 
 1. Sur Render, crée un **Blueprint** avec ce dépôt et déploie le service `nextgen-aide-api`.
 2. Vérifie que l’URL Render suivie de `/api/health` affiche `{"status":"ok"}`.
-3. Dans les paramètres GitHub du dépôt, ouvre **Secrets and variables → Actions → Variables**, puis crée la variable `VITE_API_URL` avec l’URL HTTPS du service Render, sans `/` final.
-4. Dans l’onglet **Actions** du dépôt, relance **Deploy to GitHub Pages** afin de reconstruire l’interface avec l’URL de l’API.
+3. Dans l’onglet **Actions** du dépôt, relance **Deploy to GitHub Pages**. Le workflow utilise automatiquement `https://nextgen-aide-api.onrender.com`. Si Render attribue une autre URL, définis la variable GitHub Actions `VITE_API_URL` avec cette adresse, sans `/` final, avant de relancer le déploiement.
 
 L’offre gratuite de Render peut mettre l’API en veille après une période d’inactivité. Son système de fichiers n’est pas persistant : les demandes enregistrées dans le fichier JSON peuvent être perdues lors d’un redémarrage ou d’un nouveau déploiement.
 
