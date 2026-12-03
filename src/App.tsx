@@ -14,7 +14,7 @@ import photo10 from '../image/photo-10.png';
 import photo11 from '../image/photo-11.png';
 import photo12 from '../image/photo-12.png';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 const assetUrl = (filename: string) => `${import.meta.env.BASE_URL}${filename}`;
 const utaimPhotos = [photo12, photo11, photo10];
 const UTAIM_DONATION_CONTACT = {

@@ -33,6 +33,7 @@ const app = express();
 const httpServer = createServer(app);
 const allowedOrigins = [
   process.env.FRONTEND_URL,
+  'https://nextgenfseg.netlify.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
 ].filter((origin): origin is string => Boolean(origin));
