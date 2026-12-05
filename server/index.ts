@@ -34,8 +34,11 @@ const httpServer = createServer(app);
 const allowedOrigins = [
   process.env.FRONTEND_URL,
   'https://nextgenfseg.netlify.app',
-  'http://localhost:5173',
+  'http://192.168.1.165:5173',
   'http://127.0.0.1:5173',
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
 ].filter((origin): origin is string => Boolean(origin));
 const io = new Server(httpServer, {
   cors: { origin: allowedOrigins, credentials: true },
@@ -174,7 +177,9 @@ async function start() {
       requests = [];
       await persist();
     }
-    httpServer.listen(port, () => console.log(`NEXT GEN API and Socket.io listening on http://localhost:${port}`));
+    httpServer.listen(port, '0.0.0.0', () =>
+      console.log(`NEXT GEN API and Socket.io listening on http://192.168.1.165:${port}`)
+    );
   } catch (error) {
     console.error('Unable to start NEXT GEN API:', error);
     process.exitCode = 1;
